@@ -1,0 +1,132 @@
+---
+title: "Assignment 3"
+subtitle: "Fundamentals of Machine Learning"
+author: "Daniel Drasler"
+date: "`r format(Sys.Date(), '%B %d, %Y')`"
+output:
+  pdf_document:
+    toc: true
+    df_print: kable
+---
+
+```{r setup}
+# Load Naive Bayes package and import data set
+library(e1071)
+bank <- read.csv("UniversalBank.csv")
+
+# Turn the three variables we use into factors (categories)
+bank$Personal.Loan <- factor(bank$Personal.Loan)
+bank$CreditCard    <- factor(bank$CreditCard)
+bank$Online        <- factor(bank$Online)
+```
+
+## Partition the data (60% training, 40% validation)
+
+```{r}
+set.seed(123)
+train_index <- sample(nrow(bank), 0.6 * nrow(bank)) 
+train <- bank[train_index, ]
+valid <- bank[-train_index, ]
+nrow(train)
+nrow(valid)
+```
+
+
+## A. Pivot table: CC and Loan as rows, Online as columns
+
+```{r}
+
+# 3 way count table of CreditCard, Personal.Loan, and Online
+tabA <- table(CC = train$CreditCard, Loan = train$Personal.Loan, Online = train$Online)
+
+# Pivot table: CC and Loan as the rows, Online as the columns
+ftable(tabA, row.vars = c("CC", "Loan"))
+```
+
+
+## B. P(Loan = 1 | CC = 1, Online = 1) from the pivot table
+
+```{r}
+tabA["1", "1", "1"] / sum(tabA["1", , "1"])
+```
+
+Looking at the row CC = 1 and the column Online = 1, 57 customers accepted the loan out of 532 total, so the probability is **57 / 532 = 0.1071 (about 10.7%)**.
+
+
+## C. Two separate pivot tables
+
+```{r}
+loan_online <- as.data.frame.matrix(table(train$Personal.Loan, train$Online))
+rownames(loan_online) <- c("Loan = 0", "Loan = 1")
+knitr::kable(loan_online, col.names = c("Online = 0", "Online = 1"))
+
+loan_cc <- as.data.frame.matrix(table(train$Personal.Loan, train$CreditCard))
+rownames(loan_cc) <- c("Loan = 0", "Loan = 1")
+knitr::kable(loan_cc, col.names = c("CC = 0", "CC = 1"))
+```
+
+
+## D. Probabilities
+
+```{r}
+# Loan = 1 (accepted loan)
+p1 <- prop.table(table(train$Personal.Loan, train$CreditCard), 1)["1", "1"]
+p2 <- prop.table(table(train$Personal.Loan, train$Online), 1)["1", "1"]
+p3 <- mean(train$Personal.Loan == "1")
+
+# Loan = 0 (did not accept loan)
+p4 <- prop.table(table(train$Personal.Loan, train$CreditCard), 1)["0", "1"]
+p5 <- prop.table(table(train$Personal.Loan, train$Online), 1)["0", "1"]
+p6 <- mean(train$Personal.Loan == "0")
+
+# Print all six in order, i through vi
+c(p1, p2, p3, p4, p5, p6)
+```
+
+| Quantity | Value |
+|---|---|
+| i. P(CC = 1 \| Loan = 1) | 91/278 = 0.3273 |
+| ii. P(Online = 1 \| Loan = 1) | 179/278 = 0.6439 |
+| iii. P(Loan = 1) | 278/3000 = 0.0927 |
+| iv. P(CC = 1 \| Loan = 0) | 792/2722 = 0.2910 |
+| v. P(Online = 1 \| Loan = 0) | 1620/2722 = 0.5952 |
+| vi. P(Loan = 0) | 2722/3000 = 0.9073 |
+
+## E. Naive Bayes probability P(Loan = 1 | CC = 1, Online = 1)
+
+```{r}
+nb_prob <- (p1 * p2 * p3) / (p1 * p2 * p3 + p4 * p5 * p6)
+nb_prob
+```
+
+The naive Bayes probability is **0.1106 (about 11.1%)**.
+
+## F. Compare with (B)
+
+The pivot table gave **0.1071** and naive Bayes gave **0.1106**, so they are very close. The pivot table value in B is the more accurate estimate as it uses the actual counts of customers who have both CC = 1 and Online = 1. Naive Bayes assumes Credit Card and Online are independent of each other within each loan class, which is a simplifying assumption and therefore an approximation. However, Naive Bayes is still useful because it needs fewer combinations of data, which ultimately matters when there are many predictors in the picture.
+
+## G. Run naive Bayes in R
+
+The entries needed are P(CC = 1 | Loan = 1), P(Online = 1 | Loan = 1), P(Loan = 1), and the same three for Loan = 0, which are the values from D.
+
+```{r}
+# Train naive Bayes on the training data using CC and Online to predict Loan
+nb_model <- naiveBayes(Personal.Loan ~ CreditCard + Online, data = train)
+
+# Print the model: shows the a-priori and conditional probabilities
+nb_model
+```
+
+In the output, the A-priori probabilities give P(Loan = 1) = 0.0927 and P(Loan = 0) = 0.9073. The conditional probabilities give P(CC = 1 | Loan = 1) = 0.3273, P(CC = 1 | Loan = 0) = 0.2910, P(Online = 1 | Loan = 1) = 0.6439, and P(Online = 1 | Loan = 0) = 0.5952. These match D exactly.
+
+```{r}
+# Customer that has CC and uses Online banking
+new_customer <- data.frame(CreditCard = factor(1, levels = c(0, 1)),
+                           Online     = factor(1, levels = c(0, 1)))
+
+# type = "raw" returns probabilities instead of just the predicted class
+predict(nb_model, new_customer, type = "raw")
+
+```
+
+The model gives P(Loan = 1 | CC = 1, Online = 1) = **0.1106**, which is the same as the value calculated by hand in E.
