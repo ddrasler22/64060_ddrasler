@@ -1,0 +1,86 @@
+---
+title: "Assignment 4: k-Means Clustering"
+author: "Daniel Drasler"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(message = FALSE, warning = FALSE)
+```
+
+```{r}
+library(factoextra)
+
+pharma <- read.csv("Pharmaceuticals.csv")
+rownames(pharma) <- pharma$Symbol
+```
+
+## a. Clustering the firms
+
+I used only the nine numerical variables (view columns 3 to 11). As they are on different scales (market cap is in the hundreds and asset turnover is under 1), I standardized them so that each variable gets equal weight in the distance calculation.
+
+```{r}
+pharma_scaled <- scale(pharma[, 3:11])
+```
+
+I used the elbow and silhouette methods to choose the number of clusters.
+
+```{r}
+set.seed(123)
+fviz_nbclust(pharma_scaled, kmeans, method = "wss")
+fviz_nbclust(pharma_scaled, kmeans, method = "silhouette")
+```
+
+The elbow levels off around k = 5. The silhouette scores are close together for k = 2 to 6, so no single k clearly wins on that measure. I chose **k = 5** because it gives distinct, easy-to-interpret groups, while k = 3 puts 11 of the 21 firms in one large mixed group. I used k-Means with `nstart = 25` so the result does not depend on one random start.
+
+```{r}
+set.seed(123)
+km <- kmeans(pharma_scaled, centers = 5, nstart = 25)
+pharma$Cluster <- km$cluster
+
+fviz_cluster(km, data = pharma_scaled)
+```
+
+## b. Interpreting the clusters
+
+Average of each variable by cluster:
+
+```{r}
+aggregate(pharma[, 3:11], by = list(Cluster = pharma$Cluster), FUN = mean)
+```
+
+```{r}
+split(pharma$Symbol, pharma$Cluster)
+```
+
+- **Cluster 1** (ABT, AHM, AZN, BMY, LLY, NVS, SGP, WYE): mid-to-large firms with high ROE, ROA, and profit margin, but the lowest revenue growth.
+- **Cluster 2** (BAY, CHTT, IVX): small firms with the highest beta and leverage and low ROA.
+- **Cluster 3** (AGN, PHA): very high P/E ratios with low profit margins and returns.
+- **Cluster 4** (GSK, JNJ, MRK, PFE): the largest firms, with the highest ROE, ROA, and asset turnover.
+- **Cluster 5** (AVE, ELN, MRX, WPI): the highest revenue growth, with low asset turnover and the lowest P/E.
+
+## c. Patterns in the other variables (10 to 12)
+
+```{r}
+table(pharma$Cluster, pharma$Median_Recommendation)
+table(pharma$Cluster, pharma$Location)
+table(pharma$Cluster, pharma$Exchange)
+```
+
+- **Recommendation:** 
+1. Cluster 4 (the largest firms) has no Sell ratings. 
+2. Cluster 5 (high growth) is split evenly between Moderate Buy and Moderate Sell. 
+3. Cluster 1 has the most Holds.
+
+- **Location:** no clear pattern; most firms in every cluster are U.S.-based.
+- **Exchange:** the only two firms not on the NYSE (CHTT and IVX) are both in Cluster 2, the small, risky firms.
+
+With only 21 firms, these patterns are weak.
+
+## d. Cluster names
+
+- **Cluster 1:** Steady Profitable Firms
+- **Cluster 2:** Risky, High-Debt Small Firms
+- **Cluster 3:** Overpriced Firms
+- **Cluster 4:** Industry Giants
+- **Cluster 5:** High-Growth Firms
