@@ -1,0 +1,121 @@
+---
+title: "Hierarchical Clustering of Cereals"
+author: "Daniel Drasler"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(message = FALSE, warning = FALSE)
+library(cluster)
+```
+
+## Data Preprocessing
+
+```{r}
+cereals <- read.csv("Cereals.csv")
+
+# Remove cereals with missing values
+cereals <- na.omit(cereals)
+rownames(cereals) <- cereals$name
+nrow(cereals)
+
+# Numeric columns only
+data_num  <- cereals[, 4:16]
+
+# Normalize
+data_norm <- scale(data_num)
+```
+
+## Compare Linkage Methods with Agnes
+
+```{r}
+single   <- agnes(data_norm, metric = "euclidean", method = "single")
+complete <- agnes(data_norm, metric = "euclidean", method = "complete")
+average  <- agnes(data_norm, metric = "euclidean", method = "average")
+ward     <- agnes(data_norm, metric = "euclidean", method = "ward")
+
+c(single = single$ac, complete = complete$ac,
+  average = average$ac, ward = ward$ac)
+```
+
+Ward is the best method because it has the highest agglomerative coefficient (closest to 1 = strongest clustering structure).
+
+## Number of Clusters
+
+```{r, fig.width=10, fig.height=6}
+pltree(ward, cex = 0.5, hang = -1, main = "Ward Dendrogram")
+rect.hclust(as.hclust(ward), k = 6, border = 2:7)
+```
+
+Looking at the dendrogram, cutting it into **6 clusters** works best. The big vertical gaps end around there, and cutting lower only creates very small clusters.
+
+```{r}
+clusters <- cutree(ward, k = 6)
+table(clusters)
+```
+
+## Structure of the Clusters
+
+```{r}
+round(aggregate(data_num, by = list(cluster = clusters), FUN = mean), 1)
+```
+
+- Cluster 1: High-fiber bran cereals (ex. All-Bran). Very high fiber,
+  low calories, highest rating.
+- Cluster 2: Granola/nut cereals. Highest fat.
+- Cluster 3: Sugary kids' cereals (ex. Froot Loops). Highest sugar,
+  lowest rating.
+- Cluster 4: Fruit/raisin bran cereals. Most calories, heavy servings.
+- Cluster 5: Plain flakes/puffs (ex. Corn Flakes). Low sugar, high sodium.
+- Cluster 6: Shredded/puffed wheat. Almost no sodium, fat or sugar; high rating.
+
+## Cluster Stability
+
+Split the data into partition A (70%) and partition B (30%).
+
+```{r}
+set.seed(123)
+idx <- sample(1:nrow(data_norm), 0.7 * nrow(data_norm))
+A <- data_norm[idx, ]
+B <- data_norm[-idx, ]
+
+# Step 1: Cluster partition A
+clusters_A <- cutree(agnes(A, method = "ward"), k = 6)
+
+# Step 2: Find centroids of A's clusters and assign each B record to the closest one
+centroids_A <- aggregate(A, by = list(clusters_A), FUN = mean)[, -1]
+clusters_B <- apply(B, 1, function(x) which.min(colSums((t(centroids_A) - x)^2)))
+
+# Step 3: Compare with the cluster assignments based on all the data
+table(All_data = clusters[-idx], From_A = clusters_B)
+```
+
+Cluster numbers from partition A are arbitrary. Because of this, we match each A-cluster to
+the full-data cluster most of its members belong to, then measure agreement:
+
+```{r}
+match_A <- sapply(1:6, function(j) as.numeric(names(which.max(table(clusters[idx][clusters_A == j])))))
+agreement <- mean(match_A[clusters_B] == clusters[-idx])
+agreement
+```
+
+About **`r round(100 * agreement)`%** of partition B cereals were put in the same cluster as when all the data was used. The clusters are fairly stable. The clearest groups (such as the sugary cereals) hold up well. The cereals that move are mostly ones sitting between two similar clusters, such as granola vs. fruit/raisin bran.
+
+## Healthy Cereals for Schools
+
+**Should the data be normalized?**
+
+Yes, for the clustering. Variables like sodium and potassium are measured in the hundreds, while fat and protein are single digits. Without normalizing, sodium and potassium would control the distances.
+
+However, to **decide which cluster is healthy**, we look at the cluster averages in their **original units** (grams of sugar, grams of fiber, mg of sodium), because that is how healthiness is judged.
+
+```{r}
+healthy_vars <- c("calories", "protein", "fat", "sodium", "fiber", "sugars", "rating")
+round(aggregate(data_num[, healthy_vars], by = list(cluster = clusters), FUN = mean), 1)
+```
+
+Clusters **1 and 6** are the healthiest: low sugar, low fat, high fiber, low calories and the highest ratings. Together they give the schools enough cereals to offer a different one each day:
+
+```{r}
+cereals$name[clusters %in% c(1, 6)]
+```
